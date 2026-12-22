@@ -19,7 +19,8 @@ ranks.json holds each video's place on the 1-hour chart at every full hour of th
   {f: 1, from: first hour (a Korean midnight, whole hours since 1970), n: number of hours,
    v: {id: one character per hour, "." = no place, otherwise chr(48 + rank), or chr(256 + rank) above 78}}
 One full reading per clock hour. A run in an hour that already has one only looks at the newest uploads
-(1 quota unit) and reads everything (about 5 units) when a video is new, or when FORCE=1.
+(1 quota unit) and reads everything (about 5 units) when a video is new, when FORCE=1, or when the page's
+"새 영상 확인" button asked for it: its task pushes the time (seconds) in <folder>/tick.txt.
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime
@@ -194,8 +195,12 @@ def main():
               api("playlistItems", part="contentDetails", playlistId="UU" + CHANNEL[2:], maxResults=20)["items"]]
     fresh = [i for i in newest if i not in known]
     rpath = os.path.join(ROOT, FOLDER, "ranks.json")
+    try:
+        asked = old.get("t", 0) < int(open(os.path.join(ROOT, FOLDER, "tick.txt")).read()) * 1000 <= now + 60000
+    except (FileNotFoundError, ValueError):
+        asked = False
     if (old.get("f") == 2 and now // H == old["t"] // H and not fresh and os.path.exists(rpath)
-            and os.environ.get("FORCE") != "1"):
+            and os.environ.get("FORCE") != "1" and not asked):
         print("this hour already has a reading and there is no new upload")
         return
     ch = api("channels", part="snippet,statistics,contentDetails", id=CHANNEL)["items"][0]
@@ -231,9 +236,6 @@ def main():
     with open(rpath, "w", encoding="utf-8") as f:
         f.write(dump(update_ranks(ranks, vids, now // H)))
     fresh = [i for i in fresh if i in got]
-    if known and fresh and os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-            f.write("fresh=%s\n" % ",".join(fresh))
     if noon:
         with open(os.path.join(ROOT, FOLDER, "noon.jsonl"), "a", encoding="utf-8") as f:
             f.writelines(dump(x) + "\n" for x in noon)

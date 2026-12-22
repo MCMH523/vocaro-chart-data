@@ -2,11 +2,11 @@ name: owleduent channel chart
 # View counts of every video of the channel on the "듀오링노 차트" page (see scripts/channel_chart.py).
 on:
   schedule:
-    - cron: "*/5 * * * *"   # looks for a new upload; reads all counts only once an hour or when there is one
+    - cron: "9,39 * * * *"   # backup only: GitHub starts just a few scheduled runs a day in this repository
   workflow_dispatch:
   push:                      # tick.txt is pushed every hour by the Vocaloid chart's task; reuse it as the hourly signal
     branches: [main]
-    paths: [scripts/channel_chart.py, .github/workflows/owleduent.yml, tick.txt]
+    paths: [scripts/channel_chart.py, .github/workflows/owleduent.yml, tick.txt, owleduent/tick.txt]   # the last one: the page's check button
 permissions:
   contents: write
 concurrency:
@@ -19,7 +19,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Fetch
-        id: fetch
         env:
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
@@ -30,17 +29,7 @@ jobs:
           git config user.email "vocaro-bot@users.noreply.github.com"
           git add owleduent
           git diff --cached --quiet && exit 0
-          if [ "${{ github.event_name }}" = "push" ]; then sleep 15; fi   # let the hourly view-count workflow commit first
+          if git show --stat --name-only --format= HEAD | grep -qx tick.txt; then sleep 15; fi   # let the hourly view-count workflow commit first
           git commit -m "owleduent $(date -u +%Y-%m-%dT%H:%MZ)"
           for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
           exit 1
-      - name: Tell the page's Claude task about a new upload
-        # Optional: runs only when the repository secret OWL_ROUTINE_TOKEN is set (the task's own API trigger token).
-        if: steps.fetch.outputs.fresh != ''
-        continue-on-error: true
-        env:
-          TOKEN: ${{ secrets.OWL_ROUTINE_TOKEN }}
-        run: |
-          [ -n "$TOKEN" ] || { echo "OWL_ROUTINE_TOKEN is not set; the page gets the new video at the next hourly run"; exit 0; }
-          curl -sS --fail-with-body -X POST https://api.anthropic.com/v1/claude_code/routines/trig_01SbFZP25bhGS4kAvJGDafcz/fire \
-            -H "Authorization: Bearer $TOKEN" -H "anthropic-version: 2026-10-21" -H "Content-Type: application/json" -d '{}'
