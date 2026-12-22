@@ -12,7 +12,8 @@ and the collector's own history:
   videos   [{id, title, pub, sec, r, o, v, gone?}] newest upload first
            r = raw count at the video's newest reading, o = index in `hours` of its first value,
            v = that value followed by the change at each later kept hour, gone = when it was last seen (ms)
-Kept: every hour for 8 days, 00/06/12/18h (Korea time) for 120 days, 12h for 400 days.
+Kept: every hour for 8 days, 00/06/12/18h (Korea time) for 120 days, 12h for 400 days,
+and the very first recorded hour.
 noon.jsonl gets one line a day with every video's 12:00 count and is never thinned.
 One reading per clock hour: a run is skipped when this hour already has one, unless FORCE=1.
 Cost: about 5 quota units per reading.
@@ -66,7 +67,9 @@ def kept(h, now_h):
 
 
 def encode(vids, now_h):
-    hours = sorted({h for m in vids for h in m["pts"] if kept(h, now_h)})
+    every = {h for m in vids for h in m["pts"]}
+    first = min(every, default=0)                      # where the record begins must not move as hours are thinned
+    hours = sorted(h for h in every if kept(h, now_h) or (h == first and now_h - h <= NOON))
     at = {h: i for i, h in enumerate(hours)}
     rows = []
     for m in vids:
