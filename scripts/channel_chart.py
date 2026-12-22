@@ -15,8 +15,11 @@ and the collector's own history:
 Kept: every hour for 8 days, 00/06/12/18h (Korea time) for 120 days, 12h for 400 days,
 and the very first recorded hour.
 noon.jsonl gets one line a day with every video's 12:00 count and is never thinned.
-One reading per clock hour: a run is skipped when this hour already has one, unless FORCE=1.
-Cost: about 5 quota units per reading.
+ranks.json holds each video's place on the 1-hour chart at every full hour of the last 120 days:
+  {f: 1, from: first hour (a Korean midnight, whole hours since 1970), n: number of hours,
+   v: {id: one character per hour, "." = no place, otherwise chr(48 + rank), or chr(256 + rank) above 78}}
+One full reading per clock hour. A run in an hour that already has one only looks at the newest uploads
+(1 quota unit) and reads everything (about 5 units) when a video is new, or when FORCE=1.
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime
@@ -25,6 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHANNEL, HANDLE, FOLDER = "UCYkuW0ZhvRvvLOmo8J3uTPQ", "@owleduent", "owleduent"
 H = 3600000
 HOURLY, SIX, NOON = 8 * 24, 120 * 24, 400 * 24        # hours
+RANK_DAYS = 120
 MAX_BYTES = 240_000                                   # the page's database takes at most 256 KiB a document
 
 
@@ -91,7 +95,7 @@ def encode(vids, now_h):
 
 
 def update(old, now, channel, items):
-    """old file + one reading -> (new file, new noon lines). items: [{id, title, pub, sec, views}] newest first."""
+    """old file + one reading -> (new file, new noon lines, the videos with their hourly values). items: [{id, title, pub, sec, views}] newest first."""
     vids, prev_t, seen, new_hours = decode(old), old.get("t"), [], set()
     for it in items:
         m = vids.pop(it["id"], None)
@@ -119,7 +123,39 @@ def update(old, now, channel, items):
         out["hours"], out["videos"] = encode(seen, now_h)
     noon = [{"t": h * H, "v": {m["id"]: m["pts"][h] for m in seen if h in m["pts"]}}
             for h in sorted(new_hours) if (h + 9) % 24 == 12]
-    return out, noon
+    return out, noon, seen
+
+
+def rank_char(r):
+    return chr((48 if r <= 78 else 256) + r)
+
+
+def update_ranks(old, vids, now_h):
+    """Add the 1-hour chart of every hour that has none yet and can still be worked out from hourly values."""
+    first = min((h for m in vids for h in m["pts"]), default=now_h)
+    start = old.get("from", first - (first + 9) % 24)
+    rows = {i: list(x) for i, x in old.get("v", {}).items()}
+    done = {k for x in rows.values() for k, c in enumerate(x) if c != "."}
+    n = now_h - start + 1
+    for h in range(max(first + 1, now_h - HOURLY + 1), now_h + 1):
+        if h - start in done:
+            continue
+        board = []
+        for m in vids:
+            b, a = m["pts"].get(h), m["pts"].get(h - 1)
+            if b is None or "gone" in m:
+                continue
+            if a is None:                              # its first hour: from 0 if it was uploaded within the hour
+                a = 0 if ms(m["pub"]) > (h - 1) * H else b
+            board.append((a - b, -b, m["id"]))
+        for k, (_, _, i) in enumerate(sorted(board), 1):
+            row = rows.setdefault(i, [])
+            row += "." * (n - len(row))
+            row[h - start] = rank_char(k)
+    cut = max(0, n - RANK_DAYS * 24)
+    cut += -cut % 24                                   # whole days only
+    v = {i: "".join(x + ["."] * (n - len(x)))[cut:] for i, x in rows.items()}
+    return {"f": 1, "from": start + cut, "n": n - cut, "v": {i: x for i, x in v.items() if x.strip(".")}}
 
 
 def dump(d):
@@ -141,11 +177,8 @@ def main():
         old = json.load(open(path, encoding="utf-8"))
     except FileNotFoundError:
         old = {}
+    known = {v["id"] for v in old.get("videos", []) if "gone" not in v}
     now = int(time.time() * 1000)
-    if old.get("f") == 2 and now // H == old["t"] // H and os.environ.get("FORCE") != "1":
-        print("this hour already has a reading, skipped")
-        return
-
     def api(name, **q):
         url = "https://www.googleapis.com/youtube/v3/%s?%s" % (name, urllib.parse.urlencode(dict(q, key=key)))
         for attempt in range(3):
@@ -157,6 +190,14 @@ def main():
                 time.sleep(3 * (attempt + 1))
         sys.exit("YouTube API %s failed: %s" % (name, err))
 
+    newest = [i["contentDetails"]["videoId"] for i in
+              api("playlistItems", part="contentDetails", playlistId="UU" + CHANNEL[2:], maxResults=20)["items"]]
+    fresh = [i for i in newest if i not in known]
+    rpath = os.path.join(ROOT, FOLDER, "ranks.json")
+    if (old.get("f") == 2 and now // H == old["t"] // H and not fresh and os.path.exists(rpath)
+            and os.environ.get("FORCE") != "1"):
+        print("this hour already has a reading and there is no new upload")
+        return
     ch = api("channels", part="snippet,statistics,contentDetails", id=CHANNEL)["items"][0]
     ids, page = [], ""
     while True:
@@ -179,12 +220,24 @@ def main():
     st = ch["statistics"]
     channel = {"id": CHANNEL, "handle": HANDLE, "title": ch["snippet"]["title"],
                "subs": int(st.get("subscriberCount", 0)), "videoCount": int(st.get("videoCount", 0))}
-    out, noon = update(old, int(time.time() * 1000), channel, [got[i] for i in ids if i in got])
+    now = int(time.time() * 1000)
+    out, noon, vids = update(old, now, channel, [got[i] for i in ids if i in got])
     with open(path, "w", encoding="utf-8") as f:
         f.write(dump(out))
+    try:
+        ranks = json.load(open(rpath, encoding="utf-8"))
+    except FileNotFoundError:
+        ranks = {}
+    with open(rpath, "w", encoding="utf-8") as f:
+        f.write(dump(update_ranks(ranks, vids, now // H)))
+    fresh = [i for i in fresh if i in got]
+    if known and fresh and os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write("fresh=%s\n" % ",".join(fresh))
     if noon:
         with open(os.path.join(ROOT, FOLDER, "noon.jsonl"), "a", encoding="utf-8") as f:
             f.writelines(dump(x) + "\n" for x in noon)
+    print("new uploads: %s" % (fresh or "none"))
     print("recorded %d of %d uploads (channel says %d), %d hours kept, %d bytes, gone: %s"
           % (len(got), len(ids), channel["videoCount"], len(out["hours"]), len(dump(out).encode()),
              [v["id"] for v in out["videos"] if "gone" in v] or "none"))
