@@ -8,7 +8,7 @@ chart.json is both the page's data and its own history:
   times    reading times in ms, oldest first
   videos   [{id, title, pub, sec, v}], v = view count at each of `times` (null when there was none)
 Every reading of the last 50 hours is kept, then one a day (the one nearest 12:00 Korea time) for 62 days.
-A reading taken less than MIN_GAP after the previous one is skipped, unless FORCE=1.
+One reading per clock hour: a run is skipped when this hour already has one, unless FORCE=1.
 Cost: about 5 quota units per reading.
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
@@ -16,7 +16,6 @@ import json, os, re, sys, time, urllib.parse, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHANNEL, HANDLE, FOLDER = "UCYkuW0ZhvRvvLOmo8J3uTPQ", "@owleduent", "owleduent"
 H, DAY = 3600000, 86400000
-MIN_GAP = 2.5 * H
 RECENT, KEEP = 50 * H, 62 * DAY
 OUT = os.path.join(ROOT, FOLDER, "chart.json")
 
@@ -28,8 +27,8 @@ try:
 except FileNotFoundError:
     old = {"times": [], "videos": []}
 now = int(time.time() * 1000)
-if old["times"] and now - old["times"][-1] < MIN_GAP and os.environ.get("FORCE") != "1":
-    print("last reading is recent, skipped")
+if old["times"] and now // H == old["times"][-1] // H and os.environ.get("FORCE") != "1":
+    print("this hour already has a reading, skipped")
     sys.exit(0)
 
 

@@ -12,4 +12,4 @@ Hourly YouTube view counts for the songs on the "보카로 차트" page.
 
 View counts of every video of the YouTube channel @owleduent, for the separate "듀오링노 차트" page.
 `.github/workflows/owleduent.yml` runs `scripts/channel_chart.py` and commits `owleduent/chart.json`
-(about 8 readings a day, thinned to one a day after 50 hours). Nothing here touches the Vocaloid chart's files.
+(one reading per hour, thinned to one a day after 50 hours). Nothing here touches the Vocaloid chart's files.

@@ -2,11 +2,11 @@ name: owleduent channel chart
 # View counts of every video of the channel on the "듀오링노 차트" page (see scripts/channel_chart.py).
 on:
   schedule:
-    - cron: "17,47 * * * *"   # GitHub skips or delays runs; the script itself records at most every 2.5 hours
+    - cron: "9,33 * * * *"   # backup: the script records once per clock hour, so extra runs do nothing
   workflow_dispatch:
-  push:
+  push:                      # tick.txt is pushed every hour by the Vocaloid chart's task; reuse it as the hourly signal
     branches: [main]
-    paths: [scripts/channel_chart.py, .github/workflows/owleduent.yml, owleduent/tick.txt]
+    paths: [scripts/channel_chart.py, .github/workflows/owleduent.yml, tick.txt]
 permissions:
   contents: write
 concurrency:
@@ -21,12 +21,13 @@ jobs:
       - name: Fetch
         env:
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
-          FORCE: ${{ github.event_name != 'schedule' && '1' || '0' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: python3 scripts/channel_chart.py
       - name: Commit
         run: |
+          sleep 15   # let the hourly view-count workflow commit first
           git config user.name "vocaro-bot"
           git config user.email "vocaro-bot@users.noreply.github.com"
           git add owleduent/chart.json
           git commit -m "owleduent $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
-          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+          for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 5; done
