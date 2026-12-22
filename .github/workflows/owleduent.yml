@@ -28,6 +28,6 @@ jobs:
           sleep 15   # let the hourly view-count workflow commit first
           git config user.name "vocaro-bot"
           git config user.email "vocaro-bot@users.noreply.github.com"
-          git add owleduent/chart.json
+          git add owleduent
           git commit -m "owleduent $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 5; done
