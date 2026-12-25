@@ -17,5 +17,5 @@ hourly place on the 1-hour chart. The page's check button makes its
 task push `owleduent/tick.txt`, which starts a full reading at once. Nothing here touches the Vocaloid chart's files.
 
 `scripts/owl_thumbs.py` and `.github/workflows/owl-thumbs.yml` fetch the current YouTube thumbnail of a parody's Vocaloid
-original into `owleduent/thumbs/` when a viewer presses "보카로 썸네일 갱신" on that page (`thumbs_ask.json` is the request,
+original into `owleduent/thumbs/` when `thumbs_ask.json` is pushed; not connected to the page yet (`thumbs_ask.json` is the request,
 `thumbs_done.json` the answer). Videos that are not Vocaloid originals are refused.
