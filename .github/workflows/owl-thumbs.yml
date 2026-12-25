@@ -1,0 +1,33 @@
+name: owleduent thumbnails
+# Vocaloid originals' thumbnails for the "듀오링노 차트" page, when a viewer asked for them (see scripts/owl_thumbs.py).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [owleduent/thumbs_ask.json]
+permissions:
+  contents: write
+concurrency:
+  group: owl-thumbs
+  cancel-in-progress: false
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+        run: |
+          python3 -m pip install -q pillow
+          python3 scripts/owl_thumbs.py fetch
+      - name: Commit
+        run: |
+          git config user.name "vocaro-bot"
+          git config user.email "vocaro-bot@users.noreply.github.com"
+          git add owleduent/thumbs owleduent/thumbs_done.json
+          git diff --cached --quiet && exit 0
+          git commit -m "owleduent thumbnails $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          exit 1
