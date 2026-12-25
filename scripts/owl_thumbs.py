@@ -113,7 +113,7 @@ def cmd_fetch():
             if max(b - a for a, b in im.getextrema()) < 8:
                 raise ValueError("blank image")
             im.save(os.path.join(folder, s + ".jpg"), "JPEG", quality=82, optimize=True)
-            done[s] = {"ok": 1, "name": "%s - %s" % (info[s]["channelTitle"], info[s]["title"]) if s in info else ""}
+            done[s] = {"ok": 1, "name": info[s]["title"] if s in info else ""}
         except Exception as e:
             print(s, type(e).__name__, file=sys.stderr); done[s] = {"err": "fetch"}
     with open(os.path.join(root, "owleduent", "thumbs_done.json"), "w", encoding="utf-8") as f:
