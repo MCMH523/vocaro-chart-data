@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""Fresh thumbnails of the Vocaloid originals behind the parody songs on the "듀오링노 차트" page.
+"""What the buttons of the "듀오링노 차트" page ask for, carried between the page's database and this repository.
 
-A viewer presses "보카로 썸네일 갱신" on a song. The page saves {"ask": {"at", "q", "src"?}} in its database document
-thumbs/<video id> and runs its Claude task, which uses this script (standard library only, except for `fetch`):
+The page saves the wish in its database and runs its Claude task, which uses this script (standard library only,
+except for `fetch`):
 
-  owl_thumbs.py ask THUMBS SONGS REPO   finds the original of every asked song and writes owleduent/thumbs_ask.json
-  owl_thumbs.py fetch                   in GitHub Actions: owleduent/thumbs/<original id>.jpg (160x160) and thumbs_done.json
-  owl_thumbs.py docs THUMBS REPO OUT    writes the finished documents, OUT/<video id>.json, and lists them
+Videos of other channels: collection "extra", one document per video that the viewer added by its YouTube link.
+  owl_requests.py extra EXTRA REPO        writes owleduent/extra.json = {"ids": [...]}, the videos that
+                                          scripts/channel_chart.py counts besides the channel's own
+"보카로 썸네일 갱신": collection "thumbs", {"ask": {"at", "q", "src"?}} on a song's video id
+  owl_requests.py ask THUMBS SONGS REPO   finds the original of every asked song and writes owleduent/thumbs_ask.json
+  owl_requests.py fetch                   in GitHub Actions: owleduent/thumbs/<original id>.jpg (160x160) and thumbs_done.json
+  owl_requests.py docs THUMBS REPO OUT    writes the finished documents, OUT/<video id>.json, and lists them
 
-THUMBS = the page's "thumbs" collection, SONGS = the Vocaloid chart's "songs" collection, each as saved by the database
-tool: a file with one {"id", "data", "version"} a line, or a folder with one <id>.json per document. A missing one is empty.
-Finished document: {"img": data URL, "src": original's YouTube id, "name", "at"}; when it did not work, what was there
-before plus {"err": {"why": none | voca | gone | fetch, "q", "at"}}. Only Vocaloid originals are fetched.
+EXTRA, THUMBS = those collections of the page, SONGS = the Vocaloid chart's "songs" collection, each as saved by the
+database tool: a file with one {"id", "data", "version"} a line, or a folder with one <id>.json per document. The word
+none stands for a collection without documents. Finished thumbs document: {"img": data URL, "src": original's YouTube id,
+"name", "at"}; when it did not work, what was there before plus {"err": {"why": none | voca | gone | fetch, "q", "at"}}.
+Only Vocaloid originals are fetched.
 """
 import base64, io, json, os, re, sys, time, unicodedata, urllib.parse, urllib.request
 
 ID = re.compile(r"[\w-]{11}")
+MAX_EXTRA = 100
 SINGERS = re.compile(r"vocaloid|ボカロ|ボーカロイド|보컬로이드|보카로|synthesizer ?v|cevio|voisona|utau|初音ミク|hatsune|하츠네|重音テト|kasane|카사네|"
                      r"鏡音|kagamine|카가미네|巡音|megurine|메구리네|gumi|可不|歌愛ユキ|結月ゆかり|音街ウナ|v ?flower|足立レイ|知声|裏命|星界|狐子", re.I)
 SUNG = re.compile(r"歌ってみた|cover|커버|불러 ?보|불러 ?봤", re.I)
@@ -24,6 +30,8 @@ SUNG = re.compile(r"歌ってみた|cover|커버|불러 ?보|불러 ?봤", re.I)
 def read(path):
     """-> [(id, data, version or None)]"""
     out = []
+    if path != "none" and not os.path.exists(path):
+        sys.exit("no such file: " + path)              # never take a failed download for an empty collection
     if os.path.isdir(path):
         for f in sorted(os.listdir(path)):
             if f.endswith(".json"):
@@ -66,6 +74,13 @@ def find(q, songs):
 
 def asked(thumbs):
     return [(i, d, ver) for i, d, ver in read(thumbs) if ID.fullmatch(i) and isinstance(d.get("ask"), dict)]
+
+
+def cmd_extra(extra, repo):
+    docs = sorted(((d.get("at") or 0, i) for i, d, _ in read(extra) if ID.fullmatch(i)))[:MAX_EXTRA]
+    with open(os.path.join(repo, "owleduent", "extra.json"), "w", encoding="utf-8") as f:
+        json.dump({"ids": [i for _, i in docs]}, f)
+    print("videos of other channels: %d" % len(docs))
 
 
 def cmd_ask(thumbs, songs_file, repo):
@@ -155,4 +170,4 @@ def cmd_docs(thumbs, repo, out):
 
 
 if __name__ == "__main__":
-    {"ask": cmd_ask, "fetch": cmd_fetch, "docs": cmd_docs}[sys.argv[1]](*sys.argv[2:])
+    {"extra": cmd_extra, "ask": cmd_ask, "fetch": cmd_fetch, "docs": cmd_docs}[sys.argv[1]](*sys.argv[2:])
